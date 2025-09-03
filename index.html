@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#f97316" />
+    <title>Robert’s Reset</title>
+    <style>
+      html, body, #root { height: 100%; margin: 0; }
+      body { background: linear-gradient(45deg,#f97316,#ec4899,#7c3aed); color: #111; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto; }
+      .container { max-width: 680px; margin: 0 auto; padding: 16px 16px 96px; }
+      .card { border-radius: 16px; padding: 16px; background: rgba(255,255,255,0.85); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.3); box-shadow: 0 12px 24px rgba(0,0,0,0.12); }
+      .btn { border-radius: 12px; padding: 8px 12px; border: 0; background: rgba(0,0,0,0.08); }
+      .row { display: flex; gap: 8px; align-items: center; }
+      .small { font-size: 12px; opacity: 0.75; text-transform: uppercase; letter-spacing: .04em; }
+      .title { font-weight: 700; font-size: 20px; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .pill { border-radius: 12px; padding: 6px 10px; background: rgba(16,185,129,.2); border: 1px solid rgba(16,185,129,.4); color: #065f46; }
+      .checkbox { width: 22px; height: 22px; }
+      textarea, input[type="text"] { width: 100%; border: 0; outline: none; background: transparent; border-bottom: 1px solid rgba(0,0,0,0.1); padding: 6px 0; }
+      textarea { min-height: 90px; resize: vertical; }
+      .calendar { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+      .calbtn { border-radius: 12px; padding: 6px; text-align:center; border: 1px solid rgba(255,255,255,0.5); background: rgba(255,255,255,0.6); }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import React, { useEffect, useMemo, useState } from 'https://esm.sh/react@18.2.0';
+      import { createRoot } from 'https://esm.sh/react-dom@18.2.0/client';
+
+      const HABIT_PRESET = [
+        { id: "water_breathe", label: "Morning: warm water + 5–10m breathing", tip: "Start calm. Hands on lower back (kidney area)." },
+        { id: "meals_balanced", label: "Balanced meals (low sodium/potassium)", tip: "Lean protein, lighter carbs; skip processed/salty." },
+        { id: "steps", label: "Walk 10–12k steps", tip: "Steady pace; add light bodyweight work EOD." },
+        { id: "no_off_limits", label: "No fast food / soda / energy drinks / smoking", tip: "Hard lines (protect the kidney)." },
+        { id: "sleep_midnight", label: "Sleep before midnight", tip: "Protect 11pm–3am recharge." },
+      ];
+
+      const STORAGE_KEY = "robert-reset-singlefile:v1";
+      const todayKey = (date = new Date()) => date.toISOString().slice(0,10);
+
+      function App(){
+        const [data, setData] = useState(() => {
+          try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}"); } catch { return {}; }
+        });
+        const [habits, setHabits] = useState(() => data.habits || HABIT_PRESET);
+        const [editing, setEditing] = useState(false);
+        const [targetDays, setTargetDays] = useState(() => data.targetDays ?? 0);
+        const [doctorDate, setDoctorDate] = useState(() => data.doctorDate || new Date().toISOString().slice(0,10));
+        const [cursor, setCursor] = useState(new Date());
+
+        const dayKey = todayKey(cursor);
+        const isToday = dayKey === todayKey();
+        const today = new Date();
+        const dd = new Date(doctorDate);
+        const daysLeft = Math.ceil((dd.setHours(0,0,0,0) - today.setHours(0,0,0,0)) / (1000*60*60*24));
+
+        const dayState = useMemo(() => {
+          const d = data.days?.[dayKey] || { checks: {}, note: "", bp: "" };
+          const filled = { ...d, checks: { ...habits.reduce((acc,h)=>({ ...acc, [h.id]: false }), {}), ...d.checks } };
+          return filled;
+        }, [data, dayKey, habits]);
+
+        const checkedCount = useMemo(() => Object.values(dayState.checks).filter(Boolean).length, [dayState]);
+        const allChecked = checkedCount === habits.length && habits.length > 0;
+
+        const streak = useMemo(() => {
+          let s = 0;
+          for (let i=0;i<365;i++){
+            const d = new Date(); d.setDate(d.getDate()-i);
+            const key = todayKey(d);
+            const day = data.days?.[key];
+            if(!day) break;
+            const ok = habits.every(h => day.checks?.[h.id]);
+            if(ok) s++; else break;
+          }
+          return s;
+        }, [data, habits]);
+
+        const completedDays = useMemo(() => {
+          return Object.keys(data.days || {}).filter(k => habits.every(h => data.days[k]?.checks?.[h.id])).length;
+        }, [data, habits]);
+
+        useEffect(() => {
+          const next = { ...data, habits, targetDays, doctorDate };
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+        }, [data, habits, targetDays, doctorDate]);
+
+        function updateDay(patch){
+          setData(prev => {
+            const days = { ...(prev.days || {}), [dayKey]: { ...(prev.days?.[dayKey] || {}), ...patch } };
+            return { ...prev, days };
+          });
+        }
+        function toggleCheck(id){
+          const nextChecks = { ...dayState.checks, [id]: !dayState.checks[id] };
+          updateDay({ checks: nextChecks });
+        }
+
+        return (
+          React.createElement("div", {className:"container"},
+            React.createElement("h1", null, "Robert’s Reset"),
+            React.createElement("div", {className:"card", style:{marginBottom:12}},
+              React.createElement("div", {className:"small"},"Doctor countdown"),
+              React.createElement("div", {style:{fontWeight:600, fontSize:18, marginTop:6}}, daysLeft>=0 ? `${daysLeft} day${daysLeft===1?"":"s"} left` : `Appointment passed ${Math.abs(daysLeft)} days ago`),
+              React.createElement("input", {type:"date", value:doctorDate, onChange:e=>setDoctorDate(e.target.value)})
+            ),
+            React.createElement("div", {className:"card", style:{marginBottom:12}},
+              React.createElement("div", {className:"small"},"Daily Checklist"),
+              habits.map(h => React.createElement("label",{key:h.id,className:"row",style:{gap:10,margin:"6px 0"}},
+                React.createElement("input",{type:"checkbox",className:"checkbox",checked:!!dayState.checks[h.id],onChange:()=>toggleCheck(h.id)}),
+                React.createElement("div",null,
+                  React.createElement("div",null,h.label),
+                  React.createElement("div",{className:"small"},h.tip)
+                )
+              )),
+              allChecked && React.createElement("div",{className:"pill",style:{marginTop:8}},"All boxes checked! Strong finish.")
+            ),
+            React.createElement("div",{className:"grid2",style:{marginTop:12}},
+              React.createElement("div",{className:"card"},
+                React.createElement("div",{className:"small"},"Notes"),
+                React.createElement("textarea",{value:dayState.note||"",onChange:e=>updateDay({note:e.target.value})})
+              ),
+              React.createElement("div",{className:"card"},
+                React.createElement("div",{className:"small"},"Blood Pressure"),
+                React.createElement("input",{type:"text",value:dayState.bp||"",onChange:e=>updateDay({bp:e.target.value})})
+              )
+            )
+          )
+        );
+      }
+
+      const root = createRoot(document.getElementById('root'));
+      root.render(React.createElement(App));
+    </script>
+  </body>
+</html>
